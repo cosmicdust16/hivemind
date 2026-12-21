@@ -1,11 +1,17 @@
-
 from fastapi import FastAPI, UploadFile, File, HTTPException
 from pathlib import Path
 from uuid import uuid4 #generates unique identifiers
+from pydantic import BaseModel
+from db import save_chunks, save_document,save_message
+from rag import index_document, retrieve_chunks
 #creating an instance of fastAPI
 app = FastAPI(title="AI RAG assistant",)
 
 MAX_FILE_SIZE = 10 * 1024 * 1024 #10MB
+
+#req format for chat endpt
+class ChatRequest(BaseModel):
+    question: str
 
 #homepage endpnt
 @app.get("/")
@@ -43,12 +49,42 @@ async def upload_document(file: UploadFile = File(...)):#asynchronous functions 
     file_path = Path("uploads") / saved_filename
     #save the file
     file_path.write_bytes(content)
-
-    await file.close()
-
+    try:
+        #save the document's details in PostgreSQL
+        document_id = save_document(file.filename)
+        #extract, split, embed and store its chunks
+        chunk_count = index_document(file_path, document_id)
+    except Exception as error:
+        #remove the uploaded file if processing fails
+        file_path.unlink(missing_ok=True)
+        raise HTTPException(
+            status_code=500,
+            detail=f"Could not process the PDF: {error}"
+        )
     return {
-        "message": "File uploaded successfully",
-        "original_filename": file.filename,
-        "saved_filename": saved_filename,
-        "size": len(content)
+        "message": "PDF uploaded and processed successfully!",
+        "document_id": document_id,
+        "filename": file.filename,
+        "chunks_created": chunk_count
+    }
+
+@app.post("/chat")
+def chat(request: ChatRequest):
+    question = request.question.strip()
+    if not question:
+        raise HTTPException(
+            status_code=400,
+            detail="Question cannot be empty."
+        )
+    #retrieve the four most relevant chunks
+    results = retrieve_chunks(question, k=4)
+    if not results:
+        return {
+            "message": "No relevant document content found.",
+            "results": []
+        }
+    return {
+        "question": question,
+        "message": "Relevant document chunks retrieved successfully!",
+        "results": results
     }
