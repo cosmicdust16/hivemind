@@ -4,6 +4,8 @@ from uuid import uuid4 #generates unique identifiers
 from pydantic import BaseModel
 from db import save_chunks, save_document,save_message
 from rag import index_document, retrieve_chunks
+from llm import generate_answer
+
 #creating an instance of fastAPI
 app = FastAPI(title="AI RAG assistant",)
 
@@ -83,8 +85,9 @@ def chat(request: ChatRequest):
             "message": "No relevant document content found.",
             "results": []
         }
+    answer = generate_answer(question, results)
     return {
         "question": question,
-        "message": "Relevant document chunks retrieved successfully!",
-        "results": results
+        "answer": answer,
+                "sources": [{"page_number": chunk["page_number"], "content": chunk["content"]}for chunk in results]
     }
