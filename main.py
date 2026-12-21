@@ -2,9 +2,11 @@ from fastapi import FastAPI, UploadFile, File, HTTPException
 from pathlib import Path
 from uuid import uuid4 #generates unique identifiers
 from pydantic import BaseModel
-from db import save_chunks, save_document,save_message
+from db import save_chunks, save_document,save_message, get_chat_history
 from rag import index_document, retrieve_chunks
-from llm import generate_answer
+from uuid import UUID, uuid4
+from langchain_core.messages import HumanMessage, AIMessage
+from graph import graph
 
 #creating an instance of fastAPI
 app = FastAPI(title="AI RAG assistant",)
@@ -14,6 +16,7 @@ MAX_FILE_SIZE = 10 * 1024 * 1024 #10MB
 #req format for chat endpt
 class ChatRequest(BaseModel):
     question: str
+    session_id: UUID | None = None
 
 #homepage endpnt
 @app.get("/")
@@ -78,16 +81,34 @@ def chat(request: ChatRequest):
             status_code=400,
             detail="Question cannot be empty."
         )
-    #retrieve the four most relevant chunks
-    results = retrieve_chunks(question, k=4)
-    if not results:
-        return {
-            "message": "No relevant document content found.",
-            "results": []
-        }
-    answer = generate_answer(question, results)
+
+    #get the existing session or create a new one
+    session_id = request.session_id or uuid4()
+    #load previous conversation messages
+    previous_messages = get_chat_history(session_id)
+    messages = []
+    for role, message in previous_messages:
+        if role == "user":
+            messages.append(HumanMessage(content=message))
+        elif role == "assistant":
+            messages.append(AIMessage(content=message))
+
+    #add the new user question
+    messages.append(HumanMessage(content=question))
+    #run the LangGraph workflow
+    result = graph.invoke({
+        "messages": messages
+    })
+
+    # Get Gemini's final response
+    answer = result["messages"][-1].content
+
+    #save the new conversation messages
+    save_message(session_id, "user", question)
+    save_message(session_id, "assistant", answer)
+
     return {
+        "session_id": str(session_id),
         "question": question,
-        "answer": answer,
-                "sources": [{"page_number": chunk["page_number"], "content": chunk["content"]}for chunk in results]
+        "answer": answer
     }
