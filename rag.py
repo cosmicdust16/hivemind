@@ -68,17 +68,32 @@ def retrieve_chunks(question, k=4):
     #search database using cosine distance
     with psycopg.connect(DATABASE_URL) as connection:
         with connection.cursor() as cursor:
+            # Find the most recently uploaded document
+            cursor.execute(
+                """
+                SELECT id
+                FROM documents
+                ORDER BY id DESC
+                LIMIT 1;
+                """
+            )
+            latest_document = cursor.fetchone()
+            if latest_document is None:
+                return []
+            document_id = latest_document[0]
+            # Search only chunks belonging to that document
             cursor.execute(
                 """
                 SELECT content, page_number,
                        embedding <=> %s::vector AS distance
                 FROM document_chunks
+                WHERE document_id = %s
                 ORDER BY distance
                 LIMIT %s;
                 """,
                 #operator <=> calculates cosine distance between two vectors
                 #ORDER by distance sorts the chunks
-                (str(question_embedding), k)
+                (str(question_embedding),document_id, k)
             )
             results = cursor.fetchall()
     retrieved_chunks = []
