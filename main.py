@@ -1,0 +1,54 @@
+
+from fastapi import FastAPI, UploadFile, File, HTTPException
+from pathlib import Path
+from uuid import uuid4 #generates unique identifiers
+#creating an instance of fastAPI
+app = FastAPI(title="AI RAG assistant",)
+
+MAX_FILE_SIZE = 10 * 1024 * 1024 #10MB
+
+#homepage endpnt
+@app.get("/")
+def home():
+    return {"message": "Welcome to AI Document Assistant!"}
+
+
+#upload post endpoint
+@app.post("/upload")
+async def upload_document(file: UploadFile = File(...)):#asynchronous functions allow Python to
+    #wait for operations such as reading uploadedfiles without blocking the server's event loop.
+    #... indicate that the field is required
+    #check for empty
+    if not file.filename:
+        raise HTTPException(status_code=400, detail="No file selected") #400 means Bad Request
+
+    #only pdfs allowed
+    if Path(file.filename).suffix.lower() != ".pdf":
+        raise HTTPException(status_code=400, detail="Only PDF files are allowed")
+
+    #read the file
+    content = await file.read(MAX_FILE_SIZE + 1) #await waits for the asynchronous read operation to complete
+
+    #check file size
+    if len(content) > MAX_FILE_SIZE:
+        raise HTTPException(status_code=413, detail="File size exceeds the 10 MB limit")
+    #HTTP status code 413 means the request content is too large.
+    #check for PDF signature
+    if not content.startswith(b"%PDF-"):
+        raise HTTPException(status_code=400, detail="Invalid PDF file")
+
+    #generate a unique filename
+    saved_filename = f"{uuid4().hex}.pdf"
+
+    file_path = Path("uploads") / saved_filename
+    #save the file
+    file_path.write_bytes(content)
+
+    await file.close()
+
+    return {
+        "message": "File uploaded successfully",
+        "original_filename": file.filename,
+        "saved_filename": saved_filename,
+        "size": len(content)
+    }
