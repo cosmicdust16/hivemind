@@ -44,3 +44,30 @@ def save_chunks(document_id, chunks):
                     )
                 )
     return len(chunks)
+
+
+def save_message(session_id, role, message):
+    with psycopg.connect(DATABASE_URL) as connection:
+        with connection.cursor() as cursor:
+            cursor.execute(
+                """
+                INSERT INTO chat_history (session_id, role, message)
+                VALUES (%s, %s, %s);
+                """,
+                (session_id, role, message)
+            )
+
+
+def get_chat_history(session_id):
+    with psycopg.connect(DATABASE_URL) as connection:
+        with connection.cursor() as cursor:
+            cursor.execute(
+                """
+                SELECT role, message
+                FROM chat_history
+                WHERE session_id = %s
+                ORDER BY created_at ASC, id ASC;
+                """,
+                (session_id,)
+            )
+            return cursor.fetchall()
