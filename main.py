@@ -7,9 +7,17 @@ from rag import index_document, retrieve_chunks
 from uuid import UUID, uuid4
 from langchain_core.messages import HumanMessage, AIMessage
 from graph import graph
+from fastapi.middleware.cors import CORSMiddleware
 
 #creating an instance of fastAPI
 app = FastAPI(title="AI RAG assistant",)
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["http://localhost:5173"],
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
 
 MAX_FILE_SIZE = 10 * 1024 * 1024 #10MB
 
@@ -101,7 +109,14 @@ def chat(request: ChatRequest):
     })
 
     # Get Gemini's final response
-    answer = result["messages"][-1].content
+    answer_content = result["messages"][-1].content
+    if isinstance(answer_content, list):
+        answer = "".join( #extract the actual text from Gemini's response before saving it
+            block["text"] for block in answer_content
+            if isinstance(block, dict) and "text" in block
+        )
+    else:
+        answer = answer_content
 
     #save the new conversation messages
     save_message(session_id, "user", question)

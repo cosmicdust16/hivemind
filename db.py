@@ -2,7 +2,6 @@ import os
 import psycopg #provides the connection between Python and PostgreSQL
 from pathlib import Path
 from dotenv import load_dotenv
-from pgvector.psycopg import register_vector
 
 load_dotenv()
 
